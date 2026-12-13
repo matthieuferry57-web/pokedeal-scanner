@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: pokedeal-scanner
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
