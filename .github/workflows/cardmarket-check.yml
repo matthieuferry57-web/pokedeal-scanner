@@ -8,14 +8,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: cardmarket-import
-  cancel-in-progress: false
-
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -29,11 +24,13 @@ jobs:
       - name: Install PostgreSQL driver
         run: pip install "psycopg[binary]"
 
-      - name: Cardmarket Import
+      - name: Cardmarket Import and Telegram
         env:
           DB_HOST: ${{ secrets.DB_HOST }}
           DB_NAME: ${{ secrets.DB_NAME }}
           DB_USER: ${{ secrets.DB_USER }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_PORT: ${{ secrets.DB_PORT }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python scripts/cardmarket_check.py
