@@ -9,7 +9,7 @@ BASE = "https://downloads.s3.cardmarket.com/productCatalog/"
 def fetch(path, key):
     request = urllib.request.Request(
         BASE + path,
-        headers={"User-Agent": "PokeDealScanner/0.4"}
+        headers={"User-Agent": "PokeDealScanner/0.5"}
     )
     with urllib.request.urlopen(request, timeout=60) as response:
         data = json.load(response)
@@ -153,10 +153,10 @@ def main():
 
     for pid, name, kind, low, avg, discount, gap in deals:
         category = "Carte" if kind == "card" else "Scelle"
-        search = urllib.parse.quote(name)
+
         link = (
             "https://www.cardmarket.com/fr/Pokemon/"
-            f"Products/Search?searchString={search}"
+            f"Products?idProduct={pid}"
         )
 
         message = (
