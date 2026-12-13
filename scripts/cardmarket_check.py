@@ -2,14 +2,16 @@ import json
 import os
 import urllib.request
 import urllib.parse
+import urllib.error
 import psycopg
 
 BASE = "https://downloads.s3.cardmarket.com/productCatalog/"
+IMAGES = "https://product-images.s3.cardmarket.com/51/"
 
 def fetch(path, key):
     request = urllib.request.Request(
         BASE + path,
-        headers={"User-Agent": "PokeDealScanner/0.5"}
+        headers={"User-Agent": "PokeDealScanner/0.6"}
     )
     with urllib.request.urlopen(request, timeout=60) as response:
         data = json.load(response)
@@ -18,9 +20,35 @@ def fetch(path, key):
         raise ValueError("Donnees invalides")
     return rows
 
-def telegram(message):
+def telegram(message, photo=None):
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
+
+    if photo:
+        data = urllib.parse.urlencode({
+            "chat_id": chat_id,
+            "photo": photo,
+            "caption": message
+        }).encode()
+
+        url = f"https://api.telegram.org/bot{token}/sendPhoto"
+
+        try:
+            with urllib.request.urlopen(
+                url, data=data, timeout=30
+            ) as response:
+                result = json.load(response)
+
+            if result.get("ok"):
+                return
+
+        except urllib.error.HTTPError as error:
+            if error.code != 400:
+                raise RuntimeError(
+                    "Echec envoi Telegram"
+                ) from None
+
+        print("Photo indisponible - envoi texte")
 
     data = urllib.parse.urlencode({
         "chat_id": chat_id,
@@ -31,12 +59,18 @@ def telegram(message):
     url = f"https://api.telegram.org/bot{token}/sendMessage"
 
     try:
-        with urllib.request.urlopen(url, data=data, timeout=30) as response:
+        with urllib.request.urlopen(
+            url, data=data, timeout=30
+        ) as response:
             result = json.load(response)
+
         if not result.get("ok"):
             raise ValueError("Telegram refuse")
+
     except Exception:
-        raise RuntimeError("Echec envoi Telegram") from None
+        raise RuntimeError(
+            "Echec envoi Telegram"
+        ) from None
 
 def main():
     cards = fetch(
@@ -116,6 +150,7 @@ def main():
                 SELECT p.id_product,
                        p.name,
                        p.product_type,
+                       p.id_expansion,
                        c.low_price,
                        c.avg30,
                        ROUND(
@@ -151,13 +186,22 @@ def main():
         f"Opportunites retenues : {len(deals)}"
     )
 
-    for pid, name, kind, low, avg, discount, gap in deals:
+    for pid, name, kind, expansion, low, avg, discount, gap in deals:
+
         category = "Carte" if kind == "card" else "Scelle"
 
         link = (
             "https://www.cardmarket.com/fr/Pokemon/"
             f"Products?idProduct={pid}"
         )
+
+        photo = None
+
+        if expansion and kind == "card":
+            photo = (
+                f"{IMAGES}{expansion}/"
+                f"{pid}/{pid}.jpg"
+            )
 
         message = (
             "🚨 POKEDEAL SCANNER\n\n"
@@ -172,7 +216,7 @@ def main():
             f"🔗 {link}"
         )
 
-        telegram(message)
+        telegram(message, photo)
 
     print("OK - Notifications Telegram envoyees")
 
