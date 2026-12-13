@@ -1,18 +1,17 @@
 // POKEDEAL SCANNER V0.12
+// Tableau de bord connecte a Supabase
 
 "use strict";
 
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
+
+let db = null;
+
+const SETTINGS_KEY = "pokedeal_preferences_v1";
 
 // NAVIGATION
 
 function showPage(pageId) {
-
-  const target = document.getElementById(pageId);
-
-  if (!target || !target.classList.contains("page")) {
-    return;
-  }
 
   document.querySelectorAll(".page").forEach(page => {
 
@@ -33,9 +32,10 @@ function showPage(pageId) {
   });
 
   window.scrollTo(0, 0);
+
 }
 
-// FORMATAGE DES PRIX
+// FORMATAGE
 
 function formatPrice(value) {
 
@@ -43,20 +43,12 @@ function formatPrice(value) {
     return "--";
   }
 
-  const number = Number(value);
-
-  if (!Number.isFinite(number)) {
-    return "--";
-  }
-
   return new Intl.NumberFormat("fr-FR", {
     style: "currency",
     currency: "EUR"
-  }).format(number);
+  }).format(value);
 
 }
-
-// FORMATAGE DES NOMBRES
 
 function formatNumber(value) {
 
@@ -64,19 +56,11 @@ function formatNumber(value) {
     return "--";
   }
 
-  const number = Number(value);
-
-  if (!Number.isFinite(number)) {
-    return "--";
-  }
-
-  return new Intl.NumberFormat("fr-FR").format(number);
+  return new Intl.NumberFormat("fr-FR").format(value);
 
 }
 
-// PREFERENCES LOCALES
-
-const SETTINGS_KEY = "pokedeal_preferences_v1";
+// PREFERENCES
 
 function savePreferences() {
 
@@ -135,7 +119,7 @@ function loadPreferences() {
 
 }
 
-// CALCUL DE RENTABILITE
+// CALCUL DES BENEFICES
 
 function calculateProfit(lowPrice, avg30) {
 
@@ -143,8 +127,6 @@ function calculateProfit(lowPrice, avg30) {
   const average = Number(avg30);
 
   if (
-    lowPrice === null ||
-    avg30 === null ||
     !Number.isFinite(purchase) ||
     !Number.isFinite(average) ||
     purchase <= 0 ||
@@ -165,8 +147,6 @@ function calculateProfit(lowPrice, avg30) {
     shipping -
     otherCosts;
 
-  const roi = (profit / purchase) * 100;
-
   return {
     purchase,
     resale,
@@ -174,12 +154,12 @@ function calculateProfit(lowPrice, avg30) {
     shipping,
     otherCosts,
     profit,
-    roi
+    roi: profit / purchase * 100
   };
 
 }
 
-// LIEN CARDMARKET
+// LIENS CARDMARKET
 
 function cardmarketLink(productId) {
 
@@ -196,9 +176,206 @@ function cardmarketLink(productId) {
 
 }
 
-// ETAT INITIAL
+// STATISTIQUES SUPABASE
 
-function initializeDashboard() {
+async function loadStatistics() {
+
+  $("scanner-activity").textContent =
+    "Chargement des données réelles...";
+
+  try {
+
+    const results = await Promise.all([
+
+      db.from("cardmarket_products")
+        .select("id_product", {
+          count: "exact",
+          head: true
+        }),
+
+      db.from("cardmarket_prices")
+        .select("id_product", {
+          count: "exact",
+          head: true
+        }),
+
+      db.from("cardmarket_price_history")
+        .select("id_product", {
+          count: "exact",
+          head: true
+        }),
+
+      db.from("cardmarket_prices")
+        .select("updated_at")
+        .order("updated_at", {
+          ascending: false
+        })
+        .limit(1),
+
+      db.from("cardmarket_products")
+        .select("product_type")
+        .limit(1)
+
+    ]);
+
+    for (const result of results) {
+
+      if (result.error) {
+        throw result.error;
+      }
+
+    }
+
+    const totalProducts = results[0].count;
+    const totalPrices = results[1].count;
+    const totalHistory = results[2].count;
+
+    const lastUpdate =
+      results[3].data?.[0]?.updated_at;
+
+    // IDENTIFICATION DES TYPES DE PRODUITS
+
+    const typeSample =
+      results[4].data?.[0]?.product_type;
+
+    const possibleTypes = [
+      "card",
+      "sealed",
+      "single",
+      "nonsingle",
+      "singles",
+      "nonsingles"
+    ];
+
+    if (
+      typeSample &&
+      !possibleTypes.includes(typeSample)
+    ) {
+      possibleTypes.push(typeSample);
+    }
+
+    const typeResults = await Promise.all(
+
+      possibleTypes.map(type =>
+
+        db.from("cardmarket_products")
+          .select("id_product", {
+            count: "exact",
+            head: true
+          })
+          .eq("product_type", type)
+
+      )
+
+    );
+
+    const counts = {};
+
+    typeResults.forEach((result, index) => {
+
+      if (result.error) {
+        throw result.error;
+      }
+
+      counts[possibleTypes[index]] =
+        result.count || 0;
+
+    });
+
+    const cards =
+      counts.card +
+      counts.single +
+      counts.singles;
+
+    const sealed =
+      counts.sealed +
+      counts.nonsingle +
+      counts.nonsingles;
+
+    $("total-cards").textContent =
+      cards + sealed === totalProducts
+        ? formatNumber(cards)
+        : "--";
+
+    $("total-sealed").textContent =
+      cards + sealed === totalProducts
+        ? formatNumber(sealed)
+        : "--";
+
+    $("total-deals").textContent = "--";
+
+    $("pending-alerts").textContent = "--";
+
+    if (lastUpdate) {
+
+      $("last-scan").textContent =
+        "Dernière mise à jour : " +
+        new Date(lastUpdate).toLocaleString("fr-FR");
+
+    } else {
+
+      $("last-scan").textContent =
+        "Aucune mise à jour disponible";
+
+    }
+
+    $("scanner-activity").textContent =
+
+      "✅ " + formatNumber(totalProducts) +
+      " produits Pokémon | " +
+
+      "💰 " + formatNumber(totalPrices) +
+      " prix Cardmarket | " +
+
+      "📚 " + formatNumber(totalHistory) +
+      " relevés historiques.";
+
+    $("supabase-status").textContent =
+      "🟢 Supabase : connecté";
+
+    $("cardmarket-status").textContent =
+      "🟢 Données Cardmarket accessibles";
+
+    $("top-deals").textContent =
+      "Connexion réussie. Analyse des opportunités à configurer.";
+
+    $("deals-list").textContent =
+      "Les opportunités seront disponibles à la prochaine étape.";
+
+    $("history-info").textContent =
+      formatNumber(totalHistory) +
+      " relevés historiques disponibles dans Supabase.";
+
+    if (cards + sealed !== totalProducts) {
+
+      console.warn(
+        "Types de produits a verifier",
+        counts
+      );
+
+    }
+
+  } catch (error) {
+
+    console.error("SUPABASE ERROR", error);
+
+    $("scanner-activity").textContent =
+      "❌ Impossible de charger les données : " +
+      (error.message || "Erreur inconnue");
+
+    $("supabase-status").textContent =
+      "🔴 Supabase : erreur de lecture";
+
+    $("top-deals").textContent =
+      "Données indisponibles.";
+
+  }
+
+}
+
+// INITIALISATION
+
+async function initializeDashboard() {
 
   document.querySelectorAll(".nav-button").forEach(button => {
 
@@ -223,30 +400,36 @@ function initializeDashboard() {
 
   });
 
-  $("connection-status").textContent =
-    "⚪ Non connecté";
-
-  $("last-scan").textContent =
-    "Dernier scan : en attente de connexion";
-
-  $("scanner-activity").textContent =
-    "Interface prête. Connexion à Supabase à configurer.";
-
-  $("top-deals").textContent =
-    "Les meilleures opportunités apparaîtront ici.";
-
-  $("deals-list").textContent =
-    "En attente des données Cardmarket.";
-
-  $("history-info").textContent =
-    "L'historique sera disponible après connexion.";
-
   $("scan-button").disabled = true;
   $("filter-button").disabled = true;
 
   showPage("home");
 
-  console.log("POKEDEAL SCANNER V0.12 - READY");
+  try {
+
+    db = await window.pokedealAuth;
+
+    if (!db) {
+      return;
+    }
+
+    $("connection-status").textContent =
+      "🟢 Connecté";
+
+    $("connection-status").classList.add(
+      "connected"
+    );
+
+    await loadStatistics();
+
+  } catch (error) {
+
+    console.error(error);
+
+    $("scanner-activity").textContent =
+      "Erreur d'initialisation du tableau de bord.";
+
+  }
 
 }
 
