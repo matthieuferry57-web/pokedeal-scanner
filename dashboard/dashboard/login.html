@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+
+  <meta charset="UTF-8">
+
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0">
+
+  <meta name="theme-color" content="#0f172a">
+
+  <title>Connexion - PokéDeal Scanner</title>
+
+  <link rel="stylesheet" href="style.css">
+
+  <style>
+
+    .login-container {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 400px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 24px;
+      padding: 28px;
+    }
+
+    .login-logo {
+      font-size: 64px;
+      text-align: center;
+      margin-bottom: 12px;
+    }
+
+    .login-title {
+      color: #facc15;
+      font-size: 25px;
+      text-align: center;
+      margin-bottom: 8px;
+    }
+
+    .login-subtitle {
+      color: #94a3b8;
+      text-align: center;
+      margin-bottom: 30px;
+    }
+
+    .login-card label {
+      display: block;
+      color: #94a3b8;
+      font-size: 14px;
+      margin-bottom: 8px;
+    }
+
+    #login-message {
+      font-size: 14px;
+      text-align: center;
+      line-height: 1.5;
+      color: #fbbf24;
+    }
+
+    .private-access {
+      text-align: center;
+      font-size: 13px;
+      color: #94a3b8;
+      margin-top: 20px;
+    }
+
+    .login-footer {
+      text-align: center;
+      font-size: 12px;
+      color: #64748b;
+      margin-top: 24px;
+    }
+
+  </style>
+
+</head>
+
+<body>
+
+  <div class="login-container">
+
+    <div class="login-card">
+
+      <div class="login-logo">⚡</div>
+
+      <h1 class="login-title">
+        PokéDeal Scanner
+      </h1>
+
+      <p class="login-subtitle">
+        Ton scanner d'opportunités Pokémon
+      </p>
+
+      <form id="login-form">
+
+        <label for="email">
+          Adresse e-mail
+        </label>
+
+        <input
+          type="email"
+          id="email"
+          placeholder="Ton adresse e-mail"
+          autocomplete="username"
+          required
+        >
+
+        <label for="password">
+          Mot de passe
+        </label>
+
+        <input
+          type="password"
+          id="password"
+          placeholder="Ton mot de passe"
+          autocomplete="current-password"
+          required
+        >
+
+        <button
+          type="submit"
+          id="login-button"
+          class="primary-button"
+          disabled
+        >
+          🔐 Se connecter
+        </button>
+
+      </form>
+
+      <p id="login-message" role="status">
+        Initialisation de la connexion...
+      </p>
+
+      <div class="private-access">
+        🛡️ Accès privé uniquement
+      </div>
+
+      <div class="login-footer">
+        PokéDeal Scanner V0.12
+      </div>
+
+    </div>
+
+  </div>
+
+  <script
+    src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
+    defer>
+  </script>
+
+  <script src="config.js" defer></script>
+
+  <script src="login.js" defer></script>
+
+</body>
+</html>
