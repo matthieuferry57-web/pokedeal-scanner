@@ -1,5 +1,6 @@
 import json
 import os
+import uuid
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -11,7 +12,7 @@ IMAGES = "https://product-images.s3.cardmarket.com/51/"
 def fetch(path, key):
     request = urllib.request.Request(
         BASE + path,
-        headers={"User-Agent": "PokeDealScanner/0.6"}
+        headers={"User-Agent": "PokeDealScanner/0.7"}
     )
     with urllib.request.urlopen(request, timeout=60) as response:
         data = json.load(response)
@@ -25,28 +26,79 @@ def telegram(message, photo=None):
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
 
     if photo:
-        data = urllib.parse.urlencode({
-            "chat_id": chat_id,
-            "photo": photo,
-            "caption": message
-        }).encode()
-
-        url = f"https://api.telegram.org/bot{token}/sendPhoto"
-
         try:
+            request = urllib.request.Request(
+                photo,
+                headers={"User-Agent": "PokeDealScanner/0.7"}
+            )
+
             with urllib.request.urlopen(
-                url, data=data, timeout=30
+                request, timeout=20
+            ) as response:
+                image = response.read(10 * 1024 * 1024 + 1)
+
+            if len(image) > 10 * 1024 * 1024:
+                raise ValueError("Image trop volumineuse")
+
+            if not image.startswith(b"\xff\xd8"):
+                raise ValueError("Image JPEG invalide")
+
+            boundary = uuid.uuid4().hex
+            body = bytearray()
+
+            for key, value in {
+                "chat_id": chat_id,
+                "caption": message
+            }.items():
+                body.extend(
+                    (
+                        f"--{boundary}\r\n"
+                        f'Content-Disposition: form-data; name="{key}"\r\n\r\n'
+                        f"{value}\r\n"
+                    ).encode("utf-8")
+                )
+
+            body.extend(
+                (
+                    f"--{boundary}\r\n"
+                    'Content-Disposition: form-data; '
+                    'name="photo"; filename="pokemon.jpg"\r\n'
+                    "Content-Type: image/jpeg\r\n\r\n"
+                ).encode()
+            )
+
+            body.extend(image)
+            body.extend(
+                f"\r\n--{boundary}--\r\n".encode()
+            )
+
+            url = f"https://api.telegram.org/bot{token}/sendPhoto"
+
+            request = urllib.request.Request(
+                url,
+                data=bytes(body),
+                headers={
+                    "Content-Type":
+                    f"multipart/form-data; boundary={boundary}"
+                }
+            )
+
+            with urllib.request.urlopen(
+                request, timeout=40
             ) as response:
                 result = json.load(response)
 
             if result.get("ok"):
+                print("OK - Photo envoyee")
                 return
 
+            print("Telegram refuse la photo")
+
         except urllib.error.HTTPError as error:
-            if error.code != 400:
-                raise RuntimeError(
-                    "Echec envoi Telegram"
-                ) from None
+            print("Erreur photo HTTP :", error.code)
+
+        except Exception as error:
+            print("Erreur photo :", type(error).__name__)
 
         print("Photo indisponible - envoi texte")
 
@@ -179,7 +231,7 @@ def main():
     print("Opportunites retenues :", len(deals))
 
     telegram(
-        "✅ POKEDEAL SCANNER\n\n"
+        "✅ POKEDEAL SCANNER V0.7\n\n"
         f"Cartes : {len(cards)}\n"
         f"Scelles : {len(sealed)}\n"
         f"Prix : {len(prices)}\n"
