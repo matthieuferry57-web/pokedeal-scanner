@@ -17,10 +17,13 @@ RESALE_FACTOR = Decimal("0.90")
 MIN_PROFIT = Decimal("20")
 MIN_ROI = Decimal("25")
 
+HISTORY_LIMIT = 5000
+HISTORY_DAYS = 90
+
 def fetch(path, key):
     request = urllib.request.Request(
         BASE + path,
-        headers={"User-Agent": "PokeDealScanner/0.9"}
+        headers={"User-Agent": "PokeDealScanner/0.10"}
     )
 
     with urllib.request.urlopen(request, timeout=60) as response:
@@ -144,6 +147,74 @@ def main():
                 )
                 for p in prices
             ])
+
+            # HISTORIQUE DES PRIX
+
+            cur.execute("""
+                DELETE FROM public.cardmarket_price_history
+                WHERE snapshot_date <=
+                      CURRENT_DATE - %s
+            """, (HISTORY_DAYS,))
+
+            deleted_history = cur.rowcount
+
+            cur.execute("""
+                INSERT INTO public.cardmarket_price_history
+                (id_product, snapshot_date,
+                 low_price, avg_price, trend_price,
+                 avg1, avg7, avg30, recorded_at)
+
+                SELECT id_product, CURRENT_DATE,
+                       low_price, avg_price, trend_price,
+                       avg1, avg7, avg30, NOW()
+
+                FROM public.cardmarket_prices
+
+                WHERE updated_at = NOW()
+                AND avg30 >= 20
+                AND low_price > 0
+
+                ORDER BY
+                    CASE WHEN EXISTS (
+                        SELECT 1
+                        FROM public.cardmarket_price_history h
+                        WHERE h.id_product =
+                              cardmarket_prices.id_product
+                        AND h.snapshot_date = CURRENT_DATE
+                    ) THEN 0 ELSE 1 END,
+                    CASE WHEN EXISTS (
+                        SELECT 1
+                        FROM public.cardmarket_alerts a
+                        WHERE a.id_product =
+                              cardmarket_prices.id_product
+                    ) THEN 0 ELSE 1 END,
+                    avg30 DESC,
+                    id_product
+
+                LIMIT %s
+
+                ON CONFLICT
+                (id_product, snapshot_date)
+                DO UPDATE SET
+                    low_price = EXCLUDED.low_price,
+                    avg_price = EXCLUDED.avg_price,
+                    trend_price = EXCLUDED.trend_price,
+                    avg1 = EXCLUDED.avg1,
+                    avg7 = EXCLUDED.avg7,
+                    avg30 = EXCLUDED.avg30,
+                    recorded_at = NOW()
+            """, (HISTORY_LIMIT,))
+
+            history_saved = cur.rowcount
+
+            cur.execute("""
+                SELECT COUNT(*)
+                FROM public.cardmarket_price_history
+            """)
+
+            history_total = cur.fetchone()[0]
+
+            # RECHERCHE DES OPPORTUNITES
 
             cur.execute("""
                 SELECT p.id_product,
@@ -277,7 +348,7 @@ def main():
                     )
 
                 message = (
-                    "🚨 POKEDEAL SCANNER V0.9\n\n"
+                    "🚨 POKEDEAL SCANNER V0.10\n\n"
                     f"🔥 {reason}\n\n"
                     f"📦 {name}\n"
                     f"Type : {category}\n"
@@ -327,18 +398,24 @@ def main():
             print("Cartes importees :", len(cards))
             print("Scelles importes :", len(sealed))
             print("Prix importes :", len(prices))
+            print("Historique enregistre :", history_saved)
+            print("Historique total :", history_total)
+            print("Anciens releves supprimes :", deleted_history)
             print("Opportunites brutes :", len(raw_deals))
             print("Opportunites retenues :", len(deals))
-            print("Rentabilite insuffisante :", rejected)
             print("Doublons evites :", ignored)
             print("Alertes envoyees :", sent)
             print("Alertes en attente :", waiting)
 
             telegram(
-                "✅ POKEDEAL SCANNER V0.9\n\n"
+                "✅ POKEDEAL SCANNER V0.10\n\n"
                 f"Cartes : {len(cards)}\n"
                 f"Scelles : {len(sealed)}\n"
                 f"Prix : {len(prices)}\n\n"
+                "📚 HISTORIQUE DES PRIX\n"
+                f"Releves du scan : {history_saved}\n"
+                f"Total historique : {history_total}\n"
+                f"Conservation : {HISTORY_DAYS} jours\n\n"
                 f"🔎 Opportunites brutes : {len(raw_deals)}\n"
                 f"❌ Rentabilite insuffisante : {rejected}\n"
                 f"💎 Opportunites retenues : {len(deals)}\n"
