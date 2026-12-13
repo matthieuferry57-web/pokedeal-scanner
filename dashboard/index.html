@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0">
+
+  <meta name="theme-color" content="#0f172a">
+
+  <title>PokéDeal Scanner</title>
+
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+  <header class="header">
+    <div class="brand">
+      <span class="logo">⚡</span>
+      <div>
+        <h1>PokéDeal Scanner</h1>
+        <span class="version">V0.12</span>
+      </div>
+    </div>
+
+    <span id="connection-status" class="status">
+      ⚪ Non connecté
+    </span>
+  </header>
+
+  <main>
+
+    <!-- ACCUEIL -->
+
+    <section id="home" class="page active">
+
+      <h2>Tableau de bord</h2>
+
+      <p class="subtitle" id="last-scan">
+        Dernier scan : --
+      </p>
+
+      <div class="stats-grid">
+
+        <div class="stat-card">
+          <span>🃏 Cartes</span>
+          <strong id="total-cards">--</strong>
+        </div>
+
+        <div class="stat-card">
+          <span>📦 Scellés</span>
+          <strong id="total-sealed">--</strong>
+        </div>
+
+        <div class="stat-card">
+          <span>💎 Opportunités</span>
+          <strong id="total-deals">--</strong>
+        </div>
+
+        <div class="stat-card">
+          <span>🔔 Alertes en attente</span>
+          <strong id="pending-alerts">--</strong>
+        </div>
+
+      </div>
+
+      <button id="scan-button"
+              class="primary-button" disabled>
+        🔍 Lancer un scan
+      </button>
+
+      <div class="panel">
+        <h3>🔥 Meilleures opportunités</h3>
+
+        <div id="top-deals">
+          Données non connectées.
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>📊 Activité du scanner</h3>
+
+        <p id="scanner-activity">
+          En attente de connexion.
+        </p>
+      </div>
+
+    </section>
+
+    <!-- OPPORTUNITES -->
+
+    <section id="deals" class="page" hidden>
+
+      <h2>💎 Opportunités</h2>
+
+      <input type="search"
+             id="deal-search"
+             placeholder="Rechercher un produit Pokémon...">
+
+      <div class="filters">
+
+        <label for="product-type">Type de produit</label>
+
+        <select id="product-type">
+          <option value="all">Tous les produits</option>
+          <option value="card">Cartes</option>
+          <option value="sealed">Scellés</option>
+        </select>
+
+        <label for="max-price">Prix maximum (€)</label>
+
+        <input type="number"
+               id="max-price"
+               min="0"
+               value="150">
+
+        <label for="min-profit">Bénéfice minimum (€)</label>
+
+        <input type="number"
+               id="min-profit"
+               min="0"
+               value="20">
+
+        <label for="min-roi">Rentabilité minimum (%)</label>
+
+        <input type="number"
+               id="min-roi"
+               min="0"
+               value="25">
+
+        <label for="sort-deals">Trier par</label>
+
+        <select id="sort-deals">
+          <option value="profit">Meilleur bénéfice</option>
+          <option value="roi">Meilleure rentabilité</option>
+          <option value="price">Prix le plus bas</option>
+        </select>
+
+        <button id="filter-button"
+                class="primary-button" disabled>
+          Appliquer les filtres
+        </button>
+
+      </div>
+
+      <div id="deals-list">
+        Aucune donnée chargée.
+      </div>
+
+    </section>
+
+    <!-- HISTORIQUE -->
+
+    <section id="history" class="page" hidden>
+
+      <h2>📈 Historique des prix</h2>
+
+      <input type="search"
+             id="history-search"
+             placeholder="Rechercher une carte ou un scellé...">
+
+      <div class="panel">
+
+        <h3>Évolution des prix</h3>
+
+        <canvas id="price-chart"></canvas>
+
+        <p id="history-info">
+          Sélectionne un produit après connexion.
+        </p>
+
+      </div>
+
+    </section>
+
+    <!-- PARAMETRES -->
+
+    <section id="settings" class="page" hidden>
+
+      <h2>⚙️ Paramètres</h2>
+
+      <div class="panel">
+
+        <h3>🌍 Langues souhaitées</h3>
+
+        <label><input type="checkbox" checked> Français</label>
+        <label><input type="checkbox" checked> Anglais</label>
+        <label><input type="checkbox" checked> Japonais</label>
+        <label><input type="checkbox" checked> Chinois</label>
+        <label><input type="checkbox" checked> Coréen</label>
+
+      </div>
+
+      <div class="panel">
+
+        <h3>💎 États souhaités</h3>
+
+        <label><input type="checkbox" checked> Excellent</label>
+        <label><input type="checkbox" checked> Near Mint</label>
+        <label><input type="checkbox" checked> Mint</label>
+
+        <p class="warning">
+          ⚠️ Vérification manuelle nécessaire.
+          API avancée non connectée.
+        </p>
+
+      </div>
+
+      <div class="panel">
+
+        <h3>🔗 Connexions</h3>
+
+        <p id="supabase-status">⚪ Supabase : non connecté</p>
+        <p id="github-status">⚪ GitHub : non vérifié</p>
+        <p id="telegram-status">⚪ Telegram : non vérifié</p>
+        <p id="cardmarket-status">⚪ Cardmarket : non vérifié</p>
+
+      </div>
+
+      <button id="logout-button"
+              class="secondary-button" hidden>
+        🔒 Déconnexion
+      </button>
+
+    </section>
+
+  </main>
+
+  <!-- NAVIGATION -->
+
+  <nav class="bottom-nav">
+
+    <button class="nav-button active"
+            data-page="home">
+      <span>🏠</span>
+      Accueil
+    </button>
+
+    <button class="nav-button"
+            data-page="deals">
+      <span>💎</span>
+      Opportunités
+    </button>
+
+    <button class="nav-button"
+            data-page="history">
+      <span>📈</span>
+      Historique
+    </button>
+
+    <button class="nav-button"
+            data-page="settings">
+      <span>⚙️</span>
+      Paramètres
+    </button>
+
+  </nav>
+
+  <script src="app.js" defer></script>
+
+</body>
+</html>
