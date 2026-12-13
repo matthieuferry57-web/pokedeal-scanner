@@ -6,13 +6,21 @@ from decimal import Decimal
 import psycopg
 
 BASE = "https://downloads.s3.cardmarket.com/productCatalog/"
+
 MAX_ALERTS = 10
 PRICE_DROP = Decimal("0.95")
+
+COMMISSION = Decimal("0.05")
+SHIPPING = Decimal("5")
+OTHER_COSTS = Decimal("2")
+RESALE_FACTOR = Decimal("0.90")
+MIN_PROFIT = Decimal("20")
+MIN_ROI = Decimal("25")
 
 def fetch(path, key):
     request = urllib.request.Request(
         BASE + path,
-        headers={"User-Agent": "PokeDealScanner/0.8"}
+        headers={"User-Agent": "PokeDealScanner/0.9"}
     )
 
     with urllib.request.urlopen(request, timeout=60) as response:
@@ -145,8 +153,7 @@ def main():
                        c.avg30,
                        ROUND(
                            (1-c.low_price/NULLIF(c.avg30,0))*100,2
-                       ),
-                       ROUND(c.avg30-c.low_price,2)
+                       )
                 FROM public.cardmarket_products p
                 JOIN public.cardmarket_prices c
                 ON p.id_product = c.id_product
@@ -157,10 +164,37 @@ def main():
                 AND c.avg30-c.low_price >= 10
                 AND c.avg7 >= c.avg30*0.80
                 AND c.updated_at = NOW()
-                ORDER BY c.avg30-c.low_price DESC
             """)
 
-            deals = cur.fetchall()
+            raw_deals = cur.fetchall()
+
+            deals = []
+
+            for pid, name, kind, low, avg, discount in raw_deals:
+
+                resale = avg * RESALE_FACTOR
+                commission = resale * COMMISSION
+                total_cost = low + SHIPPING + OTHER_COSTS
+
+                profit = resale - commission - total_cost
+                roi = profit / total_cost * 100
+
+                if profit < MIN_PROFIT:
+                    continue
+
+                if roi < MIN_ROI:
+                    continue
+
+                deals.append((
+                    pid, name, kind, low, avg,
+                    discount, resale, commission,
+                    total_cost, profit, roi
+                ))
+
+            deals.sort(
+                key=lambda deal: deal[9],
+                reverse=True
+            )
 
             active_ids = [deal[0] for deal in deals]
 
@@ -190,7 +224,8 @@ def main():
 
             for deal in deals:
 
-                pid, name, kind, low, avg, discount, gap = deal
+                pid = deal[0]
+                low = deal[3]
 
                 old = previous.get(pid)
 
@@ -213,7 +248,11 @@ def main():
 
             for deal, reason in pending[:MAX_ALERTS]:
 
-                pid, name, kind, low, avg, discount, gap = deal
+                (
+                    pid, name, kind, low, avg,
+                    discount, resale, commission,
+                    total_cost, profit, roi
+                ) = deal
 
                 category = (
                     "Carte" if kind == "card" else "Scelle"
@@ -224,17 +263,37 @@ def main():
                     f"Products?idProduct={pid}"
                 )
 
+                if kind == "card":
+                    quality = (
+                        "🌍 Langues souhaitees : "
+                        "FR / EN / JP / CN / KR\n"
+                        "💎 Etats souhaites : EX / NM / M\n"
+                    )
+                else:
+                    quality = (
+                        "🌍 Langues souhaitees : "
+                        "FR / EN / JP / CN / KR\n"
+                        "📦 Neuf, scelle et non endommage\n"
+                    )
+
                 message = (
-                    "🚨 POKEDEAL SCANNER\n\n"
+                    "🚨 POKEDEAL SCANNER V0.9\n\n"
                     f"🔥 {reason}\n\n"
                     f"📦 {name}\n"
                     f"Type : {category}\n"
                     f"Reference : {pid}\n\n"
                     f"💰 Prix bas : {low:.2f} €\n"
                     f"📊 Moyenne 30j : {avg:.2f} €\n"
-                    f"📉 Reduction : {discount:.1f} %\n"
-                    f"💶 Ecart brut : {gap:.2f} €\n\n"
-                    "Verifier etat, langue, stock et frais.\n\n"
+                    f"📉 Reduction : {discount:.1f} %\n\n"
+                    f"🛒 Cout total estime : {total_cost:.2f} €\n"
+                    f"🏷 Revente estimee : {resale:.2f} €\n"
+                    f"💳 Commission : {commission:.2f} €\n\n"
+                    f"💶 Benefice net estime : {profit:.2f} €\n"
+                    f"📈 Rentabilite estimee : {roi:.1f} %\n\n"
+                    "⚠️ A VERIFIER MANUELLEMENT\n"
+                    f"{quality}"
+                    "Prix, stock, langue, etat et frais reels.\n"
+                    "Estimation avant fiscalite.\n\n"
                     f"🔗 {link}"
                 )
 
@@ -263,24 +322,30 @@ def main():
                 sent += 1
 
             waiting = len(pending) - sent
+            rejected = len(raw_deals) - len(deals)
 
             print("Cartes importees :", len(cards))
             print("Scelles importes :", len(sealed))
             print("Prix importes :", len(prices))
-            print("Opportunites detectees :", len(deals))
+            print("Opportunites brutes :", len(raw_deals))
+            print("Opportunites retenues :", len(deals))
+            print("Rentabilite insuffisante :", rejected)
             print("Doublons evites :", ignored)
             print("Alertes envoyees :", sent)
             print("Alertes en attente :", waiting)
 
             telegram(
-                "✅ POKEDEAL SCANNER V0.8\n\n"
+                "✅ POKEDEAL SCANNER V0.9\n\n"
                 f"Cartes : {len(cards)}\n"
                 f"Scelles : {len(sealed)}\n"
                 f"Prix : {len(prices)}\n\n"
-                f"🔎 Opportunites : {len(deals)}\n"
+                f"🔎 Opportunites brutes : {len(raw_deals)}\n"
+                f"❌ Rentabilite insuffisante : {rejected}\n"
+                f"💎 Opportunites retenues : {len(deals)}\n"
                 f"🚨 Alertes envoyees : {sent}\n"
                 f"🛡 Doublons evites : {ignored}\n"
-                f"⏳ Alertes en attente : {waiting}"
+                f"⏳ Alertes en attente : {waiting}\n\n"
+                "Langues et etats non verifies automatiquement."
             )
 
 if __name__ == "__main__":
