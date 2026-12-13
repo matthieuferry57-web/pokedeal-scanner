@@ -21,5 +21,33 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install PostgreSQL driver
+        run: pip install "psycopg[binary]"
+
+      - name: Test Supabase
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+
+          with psycopg.connect(
+              host=os.environ["DB_HOST"],
+              dbname=os.environ["DB_NAME"],
+              user=os.environ["DB_USER"],
+              password=os.environ["DB_PASSWORD"],
+              port=os.environ["DB_PORT"],
+              sslmode="require",
+              connect_timeout=15
+          ) as conn:
+              conn.execute("SELECT 1")
+              print("OK - Connexion Supabase reussie")
+          PY
+
       - name: Cardmarket Check
         run: python scripts/cardmarket_check.py
