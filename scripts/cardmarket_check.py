@@ -1,6 +1,7 @@
 import json
 import os
 import urllib.request
+import urllib.parse
 import psycopg
 
 BASE = "https://downloads.s3.cardmarket.com/productCatalog/"
@@ -8,7 +9,7 @@ BASE = "https://downloads.s3.cardmarket.com/productCatalog/"
 def fetch(path, key):
     request = urllib.request.Request(
         BASE + path,
-        headers={"User-Agent": "PokeDealScanner/0.3"}
+        headers={"User-Agent": "PokeDealScanner/0.4"}
     )
     with urllib.request.urlopen(request, timeout=60) as response:
         data = json.load(response)
@@ -16,6 +17,26 @@ def fetch(path, key):
     if not isinstance(rows, list) or not rows:
         raise ValueError("Donnees invalides")
     return rows
+
+def telegram(message):
+    token = os.environ["TELEGRAM_BOT_TOKEN"]
+    chat_id = os.environ["TELEGRAM_CHAT_ID"]
+
+    data = urllib.parse.urlencode({
+        "chat_id": chat_id,
+        "text": message,
+        "disable_web_page_preview": "true"
+    }).encode()
+
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+
+    try:
+        with urllib.request.urlopen(url, data=data, timeout=30) as response:
+            result = json.load(response)
+        if not result.get("ok"):
+            raise ValueError("Telegram refuse")
+    except Exception:
+        raise RuntimeError("Echec envoi Telegram") from None
 
 def main():
     cards = fetch(
@@ -48,7 +69,7 @@ def main():
                     INSERT INTO public.cardmarket_products
                     (id_product, name, product_type,
                      id_expansion, updated_at)
-                    VALUES (%s, %s, %s, %s, NOW())
+                    VALUES (%s,%s,%s,%s,NOW())
                     ON CONFLICT (id_product) DO UPDATE SET
                     name = EXCLUDED.name,
                     product_type = EXCLUDED.product_type,
@@ -91,9 +112,69 @@ def main():
                 for p in prices
             ])
 
+            cur.execute("""
+                SELECT p.id_product,
+                       p.name,
+                       p.product_type,
+                       c.low_price,
+                       c.avg30,
+                       ROUND(
+                           (1-c.low_price/NULLIF(c.avg30,0))*100,2
+                       ),
+                       ROUND(c.avg30-c.low_price,2)
+                FROM public.cardmarket_products p
+                JOIN public.cardmarket_prices c
+                ON p.id_product = c.id_product
+                WHERE c.low_price BETWEEN 5 AND 150
+                AND c.avg30 >= 20
+                AND c.low_price BETWEEN c.avg30*0.40
+                                    AND c.avg30*0.70
+                AND c.avg30-c.low_price >= 10
+                AND c.avg7 >= c.avg30*0.80
+                AND c.updated_at >= NOW() - INTERVAL '1 hour'
+                ORDER BY c.avg30-c.low_price DESC
+                LIMIT 10
+            """)
+
+            deals = cur.fetchall()
+
     print("OK - Cartes importees :", len(cards))
     print("OK - Scelles importes :", len(sealed))
     print("OK - Prix importes :", len(prices))
+    print("Opportunites retenues :", len(deals))
+
+    telegram(
+        "✅ POKEDEAL SCANNER\n\n"
+        f"Cartes : {len(cards)}\n"
+        f"Scelles : {len(sealed)}\n"
+        f"Prix : {len(prices)}\n"
+        f"Opportunites retenues : {len(deals)}"
+    )
+
+    for pid, name, kind, low, avg, discount, gap in deals:
+        category = "Carte" if kind == "card" else "Scelle"
+        search = urllib.parse.quote(name)
+        link = (
+            "https://www.cardmarket.com/fr/Pokemon/"
+            f"Products/Search?searchString={search}"
+        )
+
+        message = (
+            "🚨 POKEDEAL SCANNER\n\n"
+            f"📦 {name}\n"
+            f"Type : {category}\n"
+            f"Reference : {pid}\n\n"
+            f"💰 Prix bas : {low:.2f} €\n"
+            f"📊 Moyenne 30j : {avg:.2f} €\n"
+            f"📉 Reduction : {discount:.1f} %\n"
+            f"💶 Ecart brut : {gap:.2f} €\n\n"
+            "Verifier etat, langue, stock et frais.\n\n"
+            f"🔗 {link}"
+        )
+
+        telegram(message)
+
+    print("OK - Notifications Telegram envoyees")
 
 if __name__ == "__main__":
     main()
