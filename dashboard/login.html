@@ -1,165 +1,275 @@
-<!DOCTYPE html>
-<html lang="fr">
-<head>
+// POKEDEAL SCANNER V0.12
+// Authentification et recuperation du mot de passe
 
-  <meta charset="UTF-8">
+"use strict";
 
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1.0">
+document.addEventListener("DOMContentLoaded", async () => {
 
-  <meta name="theme-color" content="#0f172a">
+  const form = document.getElementById("login-form");
+  const button = document.getElementById("login-button");
+  const message = document.getElementById("login-message");
+  const emailInput = document.getElementById("email");
+  const passwordInput = document.getElementById("password");
 
-  <title>Connexion - PokéDeal Scanner</title>
+  let client;
+  let busy = false;
 
-  <link rel="stylesheet" href="style.css">
+  function showMessage(text, color = "#94a3b8") {
+    message.textContent = text;
+    message.style.color = color;
+  }
 
-  <style>
+  // BOUTON MOT DE PASSE OUBLIE
 
-    .login-container {
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
+  const forgotButton = document.createElement("button");
+
+  forgotButton.type = "button";
+  forgotButton.textContent = "🔑 Mot de passe oublié ?";
+  forgotButton.disabled = true;
+
+  Object.assign(forgotButton.style, {
+    display: "block",
+    width: "100%",
+    marginTop: "15px",
+    padding: "12px",
+    background: "transparent",
+    color: "#facc15",
+    border: "1px solid #475569",
+    borderRadius: "12px",
+    fontSize: "15px",
+    cursor: "pointer"
+  });
+
+  form.appendChild(forgotButton);
+
+  function setBusy(value) {
+    busy = value;
+    button.disabled = value;
+    forgotButton.disabled = value;
+  }
+
+  // INITIALISATION SUPABASE
+
+  try {
+
+    client = window.supabase.createClient(
+      POKEDEAL_CONFIG.SUPABASE_URL,
+      POKEDEAL_CONFIG.SUPABASE_KEY,
+      {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: false,
+          flowType: "implicit"
+        }
+      }
+    );
+
+  } catch {
+
+    showMessage(
+      "Impossible d'initialiser Supabase.",
+      "#ef4444"
+    );
+
+    return;
+
+  }
+
+  // VERIFICATION DE LA SESSION
+
+  try {
+
+    const { data, error } =
+      await client.auth.getSession();
+
+    if (!error && data.session) {
+
+      const result = await client.auth.getUser();
+
+      if (
+        !result.error &&
+        result.data.user?.id ===
+        POKEDEAL_CONFIG.OWNER_UID
+      ) {
+
+        window.location.replace("/");
+        return;
+
+      }
+
+      await client.auth.signOut({
+        scope: "local"
+      });
+
     }
 
-    .login-card {
-      width: 100%;
-      max-width: 400px;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 24px;
-      padding: 28px;
+  } catch {
+
+    console.warn("Session non verifiee");
+
+  }
+
+  setBusy(false);
+
+  showMessage(
+    "Connecte-toi pour accéder à ton scanner."
+  );
+
+  // CONNEXION PRIVEE
+
+  form.addEventListener("submit", async event => {
+
+    event.preventDefault();
+
+    if (busy) return;
+
+    setBusy(true);
+
+    button.textContent = "Connexion en cours...";
+
+    showMessage(
+      "Vérification de tes identifiants..."
+    );
+
+    try {
+
+      const { data, error } =
+        await client.auth.signInWithPassword({
+
+          email: emailInput.value.trim(),
+          password: passwordInput.value
+
+        });
+
+      if (error || !data.user || !data.session) {
+
+        showMessage(
+          "Connexion impossible. Vérifie tes identifiants.",
+          "#ef4444"
+        );
+
+        return;
+
+      }
+
+      if (
+        data.user.id !== POKEDEAL_CONFIG.OWNER_UID
+      ) {
+
+        await client.auth.signOut({
+          scope: "local"
+        });
+
+        showMessage(
+          "Accès non autorisé.",
+          "#ef4444"
+        );
+
+        return;
+
+      }
+
+      passwordInput.value = "";
+
+      showMessage(
+        "✅ Connexion réussie !",
+        "#22c55e"
+      );
+
+      window.location.replace("/");
+
+    } catch {
+
+      showMessage(
+        "Erreur de connexion. Réessaie.",
+        "#ef4444"
+      );
+
+    } finally {
+
+      passwordInput.value = "";
+
+      setBusy(false);
+
+      button.textContent = "🔐 Se connecter";
+
     }
 
-    .login-logo {
-      font-size: 64px;
-      text-align: center;
-      margin-bottom: 12px;
+  });
+
+  // ENVOI DU LIEN DE RECUPERATION
+
+  forgotButton.addEventListener("click", async () => {
+
+    if (busy) return;
+
+    const email = emailInput.value.trim();
+
+    if (!email || !emailInput.checkValidity()) {
+
+      showMessage(
+        "Renseigne ton adresse e-mail.",
+        "#facc15"
+      );
+
+      emailInput.focus();
+
+      return;
+
     }
 
-    .login-title {
-      color: #facc15;
-      font-size: 25px;
-      text-align: center;
-      margin-bottom: 8px;
+    setBusy(true);
+
+    forgotButton.textContent = "Envoi en cours...";
+
+    showMessage(
+      "Demande de récupération en cours..."
+    );
+
+    try {
+
+      const { error } =
+        await client.auth.resetPasswordForEmail(
+          email,
+          {
+            redirectTo:
+              "https://pokedeal-scanner.matthieuferry57.workers.dev/reset-password"
+          }
+        );
+
+      if (error) {
+
+        showMessage(
+          "Envoi impossible. Patiente avant de réessayer.",
+          "#ef4444"
+        );
+
+        return;
+
+      }
+
+      showMessage(
+        "📧 Si cette adresse est autorisée, tu recevras un lien de récupération. Vérifie aussi tes spams.",
+        "#22c55e"
+      );
+
+    } catch {
+
+      showMessage(
+        "Erreur réseau. Réessaie plus tard.",
+        "#ef4444"
+      );
+
+    } finally {
+
+      setBusy(false);
+
+      forgotButton.textContent =
+        "🔑 Mot de passe oublié ?";
+
     }
 
-    .login-subtitle {
-      color: #94a3b8;
-      text-align: center;
-      margin-bottom: 30px;
-    }
+  });
 
-    .login-card label {
-      display: block;
-      color: #94a3b8;
-      font-size: 14px;
-      margin-bottom: 8px;
-    }
-
-    #login-message {
-      font-size: 14px;
-      text-align: center;
-      line-height: 1.5;
-      color: #fbbf24;
-    }
-
-    .private-access {
-      text-align: center;
-      font-size: 13px;
-      color: #94a3b8;
-      margin-top: 20px;
-    }
-
-    .login-footer {
-      text-align: center;
-      font-size: 12px;
-      color: #64748b;
-      margin-top: 24px;
-    }
-
-  </style>
-
-</head>
-
-<body>
-
-  <div class="login-container">
-
-    <div class="login-card">
-
-      <div class="login-logo">⚡</div>
-
-      <h1 class="login-title">
-        PokéDeal Scanner
-      </h1>
-
-      <p class="login-subtitle">
-        Ton scanner d'opportunités Pokémon
-      </p>
-
-      <form id="login-form">
-
-        <label for="email">
-          Adresse e-mail
-        </label>
-
-        <input
-          type="email"
-          id="email"
-          placeholder="Ton adresse e-mail"
-          autocomplete="username"
-          required
-        >
-
-        <label for="password">
-          Mot de passe
-        </label>
-
-        <input
-          type="password"
-          id="password"
-          placeholder="Ton mot de passe"
-          autocomplete="current-password"
-          required
-        >
-
-        <button
-          type="submit"
-          id="login-button"
-          class="primary-button"
-          disabled
-        >
-          🔐 Se connecter
-        </button>
-
-      </form>
-
-      <p id="login-message" role="status">
-        Initialisation de la connexion...
-      </p>
-
-      <div class="private-access">
-        🛡️ Accès privé uniquement
-      </div>
-
-      <div class="login-footer">
-        PokéDeal Scanner V0.12
-      </div>
-
-    </div>
-
-  </div>
-
-  <script
-    src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
-    defer>
-  </script>
-
-  <script src="config.js" defer></script>
-
-  <script src="login.js" defer></script>
-
-</body>
-</html>
+});
