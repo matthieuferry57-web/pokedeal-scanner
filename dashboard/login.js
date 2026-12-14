@@ -1,5 +1,5 @@
 // POKEDEAL SCANNER V0.12
-// Authentification privee Supabase
+// Authentification et recuperation du mot de passe
 
 "use strict";
 
@@ -12,12 +12,40 @@ document.addEventListener("DOMContentLoaded", async () => {
   const passwordInput = document.getElementById("password");
 
   let client;
+  let busy = true;
 
-  function showMessage(text, color = "#fbbf24") {
-
+  function showMessage(text, color = "#94a3b8") {
     message.textContent = text;
     message.style.color = color;
+  }
 
+  // BOUTON MOT DE PASSE OUBLIE
+
+  const forgotButton = document.createElement("button");
+
+  forgotButton.type = "button";
+  forgotButton.textContent = "🔑 Mot de passe oublié ?";
+  forgotButton.disabled = true;
+
+  Object.assign(forgotButton.style, {
+    display: "block",
+    width: "100%",
+    marginTop: "15px",
+    padding: "12px",
+    background: "transparent",
+    color: "#facc15",
+    border: "1px solid #475569",
+    borderRadius: "12px",
+    fontSize: "15px",
+    cursor: "pointer"
+  });
+
+  form.appendChild(forgotButton);
+
+  function setBusy(value) {
+    busy = value;
+    button.disabled = value;
+    forgotButton.disabled = value;
   }
 
   // INITIALISATION SUPABASE
@@ -31,7 +59,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         auth: {
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: false
+          detectSessionInUrl: false,
+          flowType: "implicit"
         }
       }
     );
@@ -47,11 +76,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   }
 
-  // VERIFICATION DE LA SESSION EXISTANTE
+  // VERIFICATION DE LA SESSION
 
   try {
 
-    const { data, error } = await client.auth.getSession();
+    const { data, error } =
+      await client.auth.getSession();
 
     if (!error && data.session) {
 
@@ -59,15 +89,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       if (
         !result.error &&
-        result.data.user?.id === POKEDEAL_CONFIG.OWNER_UID
+        result.data.user?.id ===
+        POKEDEAL_CONFIG.OWNER_UID
       ) {
 
-        window.location.replace("index.html");
+        window.location.replace("/");
         return;
 
       }
 
-      await client.auth.signOut({ scope: "local" });
+      await client.auth.signOut({
+        scope: "local"
+      });
 
     }
 
@@ -77,37 +110,36 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   }
 
-  button.disabled = false;
+  setBusy(false);
 
   showMessage(
-    "Connecte-toi pour accéder à ton scanner.",
-    "#94a3b8"
+    "Connecte-toi pour accéder à ton scanner."
   );
 
-  // CONNEXION UTILISATEUR
+  // CONNEXION PRIVEE
 
-  form.addEventListener("submit", async (event) => {
+  form.addEventListener("submit", async event => {
 
     event.preventDefault();
 
-    if (button.disabled) {
-      return;
-    }
+    if (busy) return;
 
-    button.disabled = true;
+    setBusy(true);
+
     button.textContent = "Connexion en cours...";
 
-    showMessage("Vérification de tes identifiants...");
+    showMessage(
+      "Vérification de tes identifiants..."
+    );
 
     try {
 
-      const email = emailInput.value.trim();
-      const password = passwordInput.value;
-
       const { data, error } =
         await client.auth.signInWithPassword({
-          email,
-          password
+
+          email: emailInput.value.trim(),
+          password: passwordInput.value
+
         });
 
       if (error || !data.user || !data.session) {
@@ -121,11 +153,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       }
 
-      // VERIFICATION DU PROPRIETAIRE
+      if (
+        data.user.id !== POKEDEAL_CONFIG.OWNER_UID
+      ) {
 
-      if (data.user.id !== POKEDEAL_CONFIG.OWNER_UID) {
-
-        await client.auth.signOut({ scope: "local" });
+        await client.auth.signOut({
+          scope: "local"
+        });
 
         showMessage(
           "Accès non autorisé.",
@@ -139,24 +173,100 @@ document.addEventListener("DOMContentLoaded", async () => {
       passwordInput.value = "";
 
       showMessage(
-        "Connexion réussie !",
+        "✅ Connexion réussie !",
         "#22c55e"
       );
 
-      window.location.replace("index.html");
+      window.location.replace("/");
 
     } catch {
 
       showMessage(
-        "Erreur de connexion. Réessaie dans un instant.",
+        "Erreur de connexion. Réessaie.",
         "#ef4444"
       );
 
     } finally {
 
       passwordInput.value = "";
-      button.disabled = false;
+
+      setBusy(false);
+
       button.textContent = "🔐 Se connecter";
+
+    }
+
+  });
+
+  // ENVOI DU LIEN DE RECUPERATION
+
+  forgotButton.addEventListener("click", async () => {
+
+    if (busy) return;
+
+    const email = emailInput.value.trim();
+
+    if (!email || !emailInput.checkValidity()) {
+
+      showMessage(
+        "Renseigne ton adresse e-mail.",
+        "#facc15"
+      );
+
+      emailInput.focus();
+
+      return;
+
+    }
+
+    setBusy(true);
+
+    forgotButton.textContent = "Envoi en cours...";
+
+    showMessage(
+      "Demande de récupération en cours..."
+    );
+
+    try {
+
+      const { error } =
+        await client.auth.resetPasswordForEmail(
+          email,
+          {
+            redirectTo:
+              "https://pokedeal-scanner.matthieuferry57.workers.dev/reset-password"
+          }
+        );
+
+      if (error) {
+
+        showMessage(
+          "Envoi impossible. Patiente avant de réessayer.",
+          "#ef4444"
+        );
+
+        return;
+
+      }
+
+      showMessage(
+        "📧 Si cette adresse est autorisée, tu recevras un lien de récupération. Vérifie aussi tes spams.",
+        "#22c55e"
+      );
+
+    } catch {
+
+      showMessage(
+        "Erreur réseau. Réessaie plus tard.",
+        "#ef4444"
+      );
+
+    } finally {
+
+      setBusy(false);
+
+      forgotButton.textContent =
+        "🔑 Mot de passe oublié ?";
 
     }
 
